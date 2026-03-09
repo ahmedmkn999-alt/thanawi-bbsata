@@ -1,0 +1,249 @@
+'use client';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { db } from '@/lib/firebase';
+import { collection, addDoc, getDocs, updateDoc, deleteDoc, doc, query, orderBy, Timestamp } from 'firebase/firestore';
+import Cookies from 'js-cookie';
+import toast from 'react-hot-toast';
+import { addDays, addMonths, format } from 'date-fns';
+
+type CodeType = 'science_bio' | 'science_math' | 'arts';
+type CodeStatus = 'active' | 'blocked' | 'expired';
+type DurationType = 'trial' | 'month' | 'custom';
+type Code = { id: string; code: string; studentName: string; type: CodeType; status: CodeStatus; price: number; duration: DurationType; createdAt: Date; expiresAt: Date | null; lastLogin: Date | null; };
+
+const TYPE_LABELS: Record<CodeType, string> = { science_bio: 'علمي علوم', science_math: 'علمي رياضة', arts: 'أدبي' };
+const TYPE_ICONS: Record<CodeType, string> = { science_bio: '🔬', science_math: '📐', arts: '📚' };
+const TYPE_PREFIX: Record<CodeType, string> = { science_bio: 'ES', science_math: 'EM', arts: 'AD' };
+const TABS = ['الأكواد', 'إنشاء كود', 'المدرسين', 'الكورسات', 'الفيديوهات'];
+const TAB_ICONS = ['🔑', '➕', '👨‍🏫', '📖', '🎬'];
+
+function generateCode(type: CodeType): string {
+  const digits = Math.floor(100000 + Math.random() * 900000).toString();
+  return `${digits}-${TYPE_PREFIX[type]}`;
+}
+
+export default function AdminDashboard() {
+  const router = useRouter();
+  const [tab, setTab] = useState(0);
+  const [codes, setCodes] = useState<Code[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newType, setNewType] = useState<CodeType>('science_bio');
+  const [newDuration, setNewDuration] = useState<DurationType>('month');
+  const [newPrice, setNewPrice] = useState(100);
+  const [newDays, setNewDays] = useState(30);
+  const [createdCode, setCreatedCode] = useState('');
+  const [teacherName, setTeacherName] = useState('');
+  const [teacherSubject, setTeacherSubject] = useState('');
+  const [teacherBio, setTeacherBio] = useState('');
+  const [teachers, setTeachers] = useState<{ id: string; name: string; subject: string; bio: string }[]>([]);
+  const [courseName, setCourseName] = useState('');
+  const [courseSubject, setCourseSubject] = useState('');
+  const [courseTeacher, setCourseTeacher] = useState('');
+  const [courses, setCourses] = useState<{ id: string; name: string; subject: string; teacher: string }[]>([]);
+  const [videoTitle, setVideoTitle] = useState('');
+  const [videoUrl, setVideoUrl] = useState('');
+  const [videoCourse, setVideoCourse] = useState('');
+  const [videos, setVideos] = useState<{ id: string; title: string; videoId: string; course: string }[]>([]);
+
+  useEffect(() => {
+    if (!Cookies.get('thanawi_admin')) { router.push('/admin'); return; }
+    fetchCodes(); fetchTeachers(); fetchCourses(); fetchVideos();
+  }, [router]);
+
+  const fetchCodes = async () => {
+    try {
+      const snap = await getDocs(query(collection(db, 'codes'), orderBy('createdAt', 'desc')));
+      setCodes(snap.docs.map(d => ({ id: d.id, ...d.data(), createdAt: d.data().createdAt?.toDate(), expiresAt: d.data().expiresAt?.toDate() || null, lastLogin: d.data().lastLogin?.toDate() || null })) as Code[]);
+    } catch { toast.error('خطأ في جلب الأكواد'); }
+  };
+  const fetchTeachers = async () => { try { const s = await getDocs(collection(db, 'teachers')); setTeachers(s.docs.map(d => ({ id: d.id, ...d.data() } as { id: string; name: string; subject: string; bio: string }))); } catch {} };
+  const fetchCourses = async () => { try { const s = await getDocs(collection(db, 'courses')); setCourses(s.docs.map(d => ({ id: d.id, ...d.data() } as { id: string; name: string; subject: string; teacher: string }))); } catch {} };
+  const fetchVideos = async () => { try { const s = await getDocs(collection(db, 'videos')); setVideos(s.docs.map(d => ({ id: d.id, ...d.data() } as { id: string; title: string; videoId: string; course: string }))); } catch {} };
+
+  const createCode = async () => {
+    if (!newName.trim()) { toast.error('أدخل اسم الطالب'); return; }
+    setLoading(true);
+    try {
+      const code = generateCode(newType);
+      const expiresAt = newDuration === 'trial' ? addDays(new Date(), 1) : newDuration === 'month' ? addMonths(new Date(), 1) : addDays(new Date(), newDays);
+      await addDoc(collection(db, 'codes'), { code, studentName: newName.trim(), type: newType, status: 'active', price: newDuration === 'trial' ? 0 : newPrice, duration: newDuration, createdAt: Timestamp.now(), expiresAt: Timestamp.fromDate(expiresAt), lastLogin: null });
+      setCreatedCode(code); setNewName('');
+      toast.success(`تم إنشاء: ${code}`); fetchCodes();
+    } catch { toast.error('خطأ في الإنشاء'); }
+    setLoading(false);
+  };
+
+  const updateStatus = async (id: string, status: CodeStatus) => { try { await updateDoc(doc(db, 'codes', id), { status }); toast.success(status === 'active' ? 'تم التفعيل' : status === 'blocked' ? 'تم الحظر' : 'تم الإلغاء'); fetchCodes(); } catch { toast.error('خطأ'); } };
+  const renewCode = async (id: string) => { try { await updateDoc(doc(db, 'codes', id), { expiresAt: Timestamp.fromDate(addMonths(new Date(), 1)), status: 'active' }); toast.success('تم التجديد'); fetchCodes(); } catch { toast.error('خطأ'); } };
+  const deleteCode = async (id: string) => { if (!confirm('هتمسح الكود؟')) return; try { await deleteDoc(doc(db, 'codes', id)); toast.success('تم الحذف'); fetchCodes(); } catch { toast.error('خطأ'); } };
+  const addTeacher = async () => { if (!teacherName) { toast.error('أدخل اسم المدرس'); return; } try { await addDoc(collection(db, 'teachers'), { name: teacherName, subject: teacherSubject, bio: teacherBio }); toast.success('تم إضافة المدرس'); setTeacherName(''); setTeacherSubject(''); setTeacherBio(''); fetchTeachers(); } catch { toast.error('خطأ'); } };
+  const addCourse = async () => { if (!courseName) { toast.error('أدخل اسم الكورس'); return; } try { await addDoc(collection(db, 'courses'), { name: courseName, subject: courseSubject, teacher: courseTeacher }); toast.success('تم إضافة الكورس'); setCourseName(''); setCourseSubject(''); setCourseTeacher(''); fetchCourses(); } catch { toast.error('خطأ'); } };
+  const addVideo = async () => {
+    if (!videoTitle || !videoUrl) { toast.error('أدخل عنوان ورابط'); return; }
+    let vid = videoUrl.trim();
+    const m = vid.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([^&\n?#]+)/);
+    if (m) vid = m[1];
+    try { await addDoc(collection(db, 'videos'), { title: videoTitle, videoId: vid, course: videoCourse }); toast.success('تم إضافة الفيديو'); setVideoTitle(''); setVideoUrl(''); setVideoCourse(''); fetchVideos(); } catch { toast.error('خطأ'); }
+  };
+
+  const filtered = codes.filter(c => c.studentName?.toLowerCase().includes(search.toLowerCase()) || c.code?.toLowerCase().includes(search.toLowerCase()));
+  const sColor: Record<CodeStatus, string> = { active: '#22c55e', blocked: '#ef4444', expired: '#f59e0b' };
+  const sLabel: Record<CodeStatus, string> = { active: 'فعّال', blocked: 'محظور', expired: 'منتهي' };
+
+  return (
+    <div className="bg-animated min-h-screen">
+      <div className="content">
+        <header className="sticky top-0 z-50 glass border-b border-white/10 px-4 py-3">
+          <div className="flex items-center justify-between max-w-4xl mx-auto">
+            <div><h1 className="text-white font-black text-lg">لوحة التحكم</h1><p className="text-accent text-xs">ثانوي ببساطة</p></div>
+            <div className="flex items-center gap-3">
+              <span className="text-text-light text-sm opacity-60">{codes.length} كود</span>
+              <button onClick={() => { Cookies.remove('thanawi_admin'); router.push('/admin'); }} className="text-red-400 text-sm px-3 py-1 rounded-lg border border-red-500/30 hover:bg-red-900/30 transition-colors">خروج</button>
+            </div>
+          </div>
+        </header>
+
+        <div className="max-w-4xl mx-auto px-4 py-4">
+          <div className="grid grid-cols-4 gap-2 mb-5">
+            {[{ l: 'الكل', c: codes.length, col: '#e879f9' }, { l: 'فعّال', c: codes.filter(x => x.status === 'active').length, col: '#22c55e' }, { l: 'محظور', c: codes.filter(x => x.status === 'blocked').length, col: '#ef4444' }, { l: 'تجربة', c: codes.filter(x => x.duration === 'trial').length, col: '#f59e0b' }].map((s, i) => (
+              <div key={i} className="glass rounded-xl p-3 text-center">
+                <div className="text-xl font-black" style={{ color: s.col }}>{s.c}</div>
+                <div className="text-text-light text-xs opacity-70">{s.l}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex gap-2 overflow-x-auto pb-2 mb-5">
+            {TABS.map((t, i) => (
+              <button key={i} onClick={() => setTab(i)} className={`flex-shrink-0 px-4 py-2 rounded-xl text-sm font-bold transition-all ${tab === i ? 'bg-gradient-to-r from-primary to-accent text-white' : 'glass text-text-light opacity-70 hover:opacity-100'}`}>
+                {TAB_ICONS[i]} {t}
+              </button>
+            ))}
+          </div>
+
+          {tab === 0 && (
+            <div>
+              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث باسم أو كود..." className="input-field w-full p-3 mb-4" />
+              <div className="space-y-3">
+                {filtered.length === 0 && <div className="text-center text-text-light opacity-50 py-12">مفيش أكواد</div>}
+                {filtered.map(c => (
+                  <div key={c.id} className="glass rounded-xl p-4">
+                    <div className="flex items-start justify-between mb-3">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap mb-1">
+                          <span className="font-mono text-accent font-bold">{c.code}</span>
+                          <span className="text-xs px-2 py-0.5 rounded-full font-bold" style={{ background: `${sColor[c.status]}20`, color: sColor[c.status] }}>{sLabel[c.status]}</span>
+                        </div>
+                        <div className="text-white font-bold">{c.studentName}</div>
+                        <div className="text-text-light text-xs opacity-60">{TYPE_ICONS[c.type]} {TYPE_LABELS[c.type]}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-accent font-bold text-sm">{c.price > 0 ? `${c.price} ج` : 'مجاني'}</div>
+                        {c.expiresAt && <div className="text-text-light text-xs opacity-60">حتى {format(c.expiresAt, 'dd/MM/yyyy')}</div>}
+                        {c.lastLogin && <div className="text-text-light text-xs opacity-40">آخر دخول: {format(c.lastLogin, 'dd/MM')}</div>}
+                      </div>
+                    </div>
+                    <div className="flex gap-2 flex-wrap">
+                      {c.status !== 'active' && <button onClick={() => updateStatus(c.id, 'active')} className="text-xs px-3 py-1.5 rounded-lg bg-green-900/30 border border-green-500/30 text-green-400 hover:bg-green-900/50 transition-colors">تفعيل</button>}
+                      {c.status !== 'blocked' && <button onClick={() => updateStatus(c.id, 'blocked')} className="text-xs px-3 py-1.5 rounded-lg bg-red-900/30 border border-red-500/30 text-red-400 hover:bg-red-900/50 transition-colors">حظر</button>}
+                      <button onClick={() => renewCode(c.id)} className="text-xs px-3 py-1.5 rounded-lg bg-blue-900/30 border border-blue-500/30 text-blue-400 hover:bg-blue-900/50 transition-colors">تجديد شهر</button>
+                      <button onClick={() => deleteCode(c.id)} className="text-xs px-3 py-1.5 rounded-lg bg-gray-900/30 border border-gray-500/30 text-gray-400 hover:bg-gray-900/50 transition-colors">حذف</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 1 && (
+            <div className="glass rounded-2xl p-6 space-y-4">
+              <h2 className="text-white font-bold text-lg">إنشاء كود جديد</h2>
+              <div className="bg-white/5 rounded-xl p-4 text-center border border-white/10">
+                <p className="text-text-light text-xs mb-1 opacity-60">شكل الكود</p>
+                <p className="text-accent font-mono font-black text-2xl tracking-widest">??????-{TYPE_PREFIX[newType]}</p>
+                <p className="text-text-light text-xs opacity-40 mt-1">6 أرقام + {TYPE_PREFIX[newType]} ({TYPE_LABELS[newType]})</p>
+              </div>
+              {createdCode && (
+                <div className="bg-green-900/30 border border-green-500/30 rounded-xl p-4 text-center">
+                  <p className="text-green-400 text-sm mb-1">تم إنشاء الكود!</p>
+                  <p className="text-white font-mono font-black text-2xl tracking-widest">{createdCode}</p>
+                  <button onClick={() => { navigator.clipboard?.writeText(createdCode); toast.success('تم النسخ!'); }} className="mt-2 text-xs text-green-400 border border-green-500/30 px-3 py-1 rounded-lg">نسخ</button>
+                </div>
+              )}
+              <div>
+                <label className="text-text-light text-sm mb-1 block">اسم الطالب *</label>
+                <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="الاسم بالكامل" className="input-field w-full p-3" />
+              </div>
+              <div>
+                <label className="text-text-light text-sm mb-2 block">الشعبة *</label>
+                <div className="space-y-2">
+                  {(['science_bio', 'science_math', 'arts'] as CodeType[]).map(t => (
+                    <button key={t} onClick={() => setNewType(t)}
+                      className={`w-full py-4 rounded-xl font-bold text-base transition-all flex items-center justify-between px-5 ${newType === t ? 'bg-gradient-to-r from-primary to-accent text-white' : 'glass text-text-light opacity-70 hover:opacity-100'}`}>
+                      <span>{TYPE_ICONS[t]} {TYPE_LABELS[t]}</span>
+                      <span className="font-mono text-sm opacity-80 bg-white/10 px-2 py-0.5 rounded">{TYPE_PREFIX[t]}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="text-text-light text-sm mb-2 block">المدة *</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {([['trial', 'تجربة'], ['month', 'شهر'], ['custom', 'مخصص']] as [DurationType, string][]).map(([d, l]) => (
+                    <button key={d} onClick={() => setNewDuration(d)} className={`py-3 rounded-xl text-sm font-bold transition-all ${newDuration === d ? 'bg-gradient-to-r from-primary to-accent text-white' : 'glass text-text-light opacity-70'}`}>{l}</button>
+                  ))}
+                </div>
+              </div>
+              {newDuration === 'custom' && <div><label className="text-text-light text-sm mb-1 block">عدد الأيام</label><input type="number" value={newDays} onChange={e => setNewDays(+e.target.value)} className="input-field w-full p-3" min={1} /></div>}
+              {newDuration !== 'trial' && <div><label className="text-text-light text-sm mb-1 block">السعر (جنيه)</label><input type="number" value={newPrice} onChange={e => setNewPrice(+e.target.value)} className="input-field w-full p-3" /></div>}
+              <button onClick={createCode} disabled={loading} className="btn-primary w-full py-4 text-lg disabled:opacity-50">{loading ? 'جاري الإنشاء...' : 'إنشاء الكود'}</button>
+            </div>
+          )}
+
+          {tab === 2 && (
+            <div className="space-y-4">
+              <div className="glass rounded-2xl p-6 space-y-3">
+                <h2 className="text-white font-bold text-lg">إضافة مدرس</h2>
+                <input value={teacherName} onChange={e => setTeacherName(e.target.value)} placeholder="اسم المدرس" className="input-field w-full p-3" />
+                <input value={teacherSubject} onChange={e => setTeacherSubject(e.target.value)} placeholder="المادة" className="input-field w-full p-3" />
+                <input value={teacherBio} onChange={e => setTeacherBio(e.target.value)} placeholder="نبذة مختصرة" className="input-field w-full p-3" />
+                <button onClick={addTeacher} className="btn-primary w-full py-3">إضافة</button>
+              </div>
+              <div className="space-y-2">{teachers.map(t => (<div key={t.id} className="glass rounded-xl p-4 flex justify-between items-center"><div><div className="text-white font-bold">{t.name}</div><div className="text-accent text-sm">{t.subject}</div></div><button onClick={async () => { await deleteDoc(doc(db, 'teachers', t.id)); fetchTeachers(); }} className="text-red-400 text-sm px-2 py-1 rounded hover:bg-red-900/30">حذف</button></div>))}</div>
+            </div>
+          )}
+
+          {tab === 3 && (
+            <div className="space-y-4">
+              <div className="glass rounded-2xl p-6 space-y-3">
+                <h2 className="text-white font-bold text-lg">إضافة كورس</h2>
+                <input value={courseName} onChange={e => setCourseName(e.target.value)} placeholder="اسم الكورس" className="input-field w-full p-3" />
+                <input value={courseSubject} onChange={e => setCourseSubject(e.target.value)} placeholder="المادة" className="input-field w-full p-3" />
+                <input value={courseTeacher} onChange={e => setCourseTeacher(e.target.value)} placeholder="المدرس" className="input-field w-full p-3" />
+                <button onClick={addCourse} className="btn-primary w-full py-3">إضافة</button>
+              </div>
+              <div className="space-y-2">{courses.map(c => (<div key={c.id} className="glass rounded-xl p-4 flex justify-between items-center"><div><div className="text-white font-bold">{c.name}</div><div className="text-accent text-sm">{c.subject} — {c.teacher}</div></div><button onClick={async () => { await deleteDoc(doc(db, 'courses', c.id)); fetchCourses(); }} className="text-red-400 text-sm px-2 py-1 rounded hover:bg-red-900/30">حذف</button></div>))}</div>
+            </div>
+          )}
+
+          {tab === 4 && (
+            <div className="space-y-4">
+              <div className="glass rounded-2xl p-6 space-y-3">
+                <h2 className="text-white font-bold text-lg">إضافة فيديو</h2>
+                <p className="text-text-light text-xs opacity-60">ضع رابط اليوتيوب أو ID الفيديو — هيتشغل بدون علامة يوتيوب</p>
+                <input value={videoTitle} onChange={e => setVideoTitle(e.target.value)} placeholder="عنوان الفيديو" className="input-field w-full p-3" />
+                <input value={videoUrl} onChange={e => setVideoUrl(e.target.value)} placeholder="https://youtube.com/watch?v=... أو ID بس" className="input-field w-full p-3" dir="ltr" />
+                <input value={videoCourse} onChange={e => setVideoCourse(e.target.value)} placeholder="الكورس التابع له" className="input-field w-full p-3" />
+                <button onClick={addVideo} className="btn-primary w-full py-3">إضافة</button>
+              </div>
+              <div className="space-y-2">{videos.map(v => (<div key={v.id} className="glass rounded-xl p-4 flex justify-between items-center"><div><div className="text-white font-bold">{v.title}</div><div className="text-text-light text-xs opacity-50">{v.course}</div></div><button onClick={async () => { await deleteDoc(doc(db, 'videos', v.id)); fetchVideos(); }} className="text-red-400 text-sm px-2 py-1 rounded hover:bg-red-900/30">حذف</button></div>))}</div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

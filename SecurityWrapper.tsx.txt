@@ -1,0 +1,53 @@
+'use client';
+import { useEffect } from 'react';
+
+export default function SecurityWrapper({ children }: { children: React.ReactNode }) {
+  useEffect(() => {
+    // Disable right click
+    const handleContextMenu = (e: MouseEvent) => e.preventDefault();
+    document.addEventListener('contextmenu', handleContextMenu);
+
+    // Disable F12, Ctrl+Shift+I, Ctrl+U, Ctrl+S
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'F12' ||
+        (e.ctrlKey && e.shiftKey && ['I', 'J', 'C'].includes(e.key)) ||
+        (e.ctrlKey && ['u', 'U', 's', 'S', 'p', 'P'].includes(e.key))
+      ) {
+        e.preventDefault();
+        return false;
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+
+    // Disable drag
+    const handleDragStart = (e: DragEvent) => e.preventDefault();
+    document.addEventListener('dragstart', handleDragStart);
+
+    // Detect DevTools open
+    const devToolsCheck = () => {
+      const threshold = 160;
+      if (
+        window.outerWidth - window.innerWidth > threshold ||
+        window.outerHeight - window.innerHeight > threshold
+      ) {
+        document.body.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:#1a0533;color:#e879f9;font-family:Cairo,sans-serif;font-size:24px;text-align:center;">🚫 غير مسموح بفتح أدوات المطور</div>';
+      }
+    };
+    const devToolsInterval = setInterval(devToolsCheck, 1000);
+
+    // Disable print
+    const handlePrint = (e: Event) => e.preventDefault();
+    window.addEventListener('beforeprint', handlePrint);
+
+    return () => {
+      document.removeEventListener('contextmenu', handleContextMenu);
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('dragstart', handleDragStart);
+      clearInterval(devToolsInterval);
+      window.removeEventListener('beforeprint', handlePrint);
+    };
+  }, []);
+
+  return <>{children}</>;
+}

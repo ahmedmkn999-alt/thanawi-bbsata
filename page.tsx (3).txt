@@ -1,0 +1,122 @@
+'use client';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import Cookies from 'js-cookie';
+import { format, formatDistanceToNow } from 'date-fns';
+import { ar } from 'date-fns/locale';
+
+type Student = {
+  id: string;
+  name: string;
+  code: string;
+  type: 'science_bio' | 'science_math' | 'arts';
+  expiresAt: string;
+};
+
+const TYPE_LABELS: Record<string, string> = {
+  science_bio: '🔬 علمي علوم',
+  science_math: '📐 علمي رياضة',
+  arts: '📚 أدبي',
+};
+
+export default function ProfilePage() {
+  const router = useRouter();
+  const [student, setStudent] = useState<Student | null>(null);
+  const [timeLeft, setTimeLeft] = useState('');
+  const [percent, setPercent] = useState(100);
+
+  useEffect(() => {
+    const raw = Cookies.get('thanawi_student');
+    if (!raw) { router.push('/login'); return; }
+    setStudent(JSON.parse(raw));
+  }, [router]);
+
+  useEffect(() => {
+    if (!student?.expiresAt) return;
+    const update = () => {
+      const now = new Date();
+      const exp = new Date(student.expiresAt);
+      const diff = exp.getTime() - now.getTime();
+      if (diff <= 0) { setTimeLeft('انتهى الاشتراك'); setPercent(0); return; }
+      const totalMs = 30 * 24 * 60 * 60 * 1000;
+      setPercent(Math.max(0, Math.min(100, (diff / totalMs) * 100)));
+      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+      const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+      const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+      setTimeLeft(`${days} يوم ${hours} ساعة ${mins} دقيقة`);
+    };
+    update();
+    const i = setInterval(update, 60000);
+    return () => clearInterval(i);
+  }, [student]);
+
+  if (!student) return null;
+
+  return (
+    <div className="bg-animated min-h-screen">
+      <div className="content max-w-lg mx-auto px-4 py-6">
+        {/* Back */}
+        <button onClick={() => router.push('/subjects')} className="flex items-center gap-2 text-text-light opacity-70 hover:opacity-100 mb-6 transition-opacity">
+          ← رجوع للمواد
+        </button>
+
+        {/* Avatar */}
+        <div className="text-center mb-8 fade-in-up">
+          <div className="w-28 h-28 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-5xl mx-auto mb-4 pulse-glow">
+            🎓
+          </div>
+          <h1 className="text-3xl font-black text-white">{student.name}</h1>
+          <p className="text-accent font-mono text-lg mt-1">{student.code}</p>
+          <div className="inline-block mt-2 px-4 py-1 rounded-full glass text-text-light text-sm">
+            {TYPE_LABELS[student.type]}
+          </div>
+        </div>
+
+        {/* Timer Card */}
+        <div className="glass glow rounded-2xl p-6 mb-4 fade-in-up" style={{ animationDelay: '0.2s' }}>
+          <h3 className="text-white font-bold text-lg mb-4">⏰ الوقت المتبقي في الاشتراك</h3>
+          <div className="text-accent font-black text-2xl mb-4">{timeLeft || 'تجربة مجانية ساعة'}</div>
+          <div className="w-full bg-white/10 rounded-full h-3 overflow-hidden">
+            <div
+              className="h-full rounded-full transition-all duration-1000"
+              style={{
+                width: `${percent}%`,
+                background: percent > 50 ? 'linear-gradient(90deg, #7c3aed, #e879f9)' :
+                            percent > 20 ? 'linear-gradient(90deg, #f59e0b, #ef4444)' :
+                            '#ef4444',
+              }}
+            />
+          </div>
+          {student.expiresAt && (
+            <p className="text-text-light text-xs opacity-60 mt-2">
+              ينتهي في {format(new Date(student.expiresAt), 'dd MMMM yyyy', { locale: ar })}
+            </p>
+          )}
+        </div>
+
+        {/* Info Cards */}
+        <div className="grid grid-cols-2 gap-3 fade-in-up" style={{ animationDelay: '0.3s' }}>
+          {[
+            { label: 'الكود', value: student.code, icon: '🔑' },
+            { label: 'الشعبة', value: TYPE_LABELS[student.type], icon: '📚' },
+          ].map((item, i) => (
+            <div key={i} className="glass rounded-xl p-4 text-center">
+              <div className="text-2xl mb-2">{item.icon}</div>
+              <div className="text-text-light text-xs opacity-60 mb-1">{item.label}</div>
+              <div className="text-white font-bold text-sm">{item.value}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Logout */}
+        <button
+          onClick={() => { Cookies.remove('thanawi_student'); router.push('/login'); }}
+          className="w-full mt-6 py-4 rounded-xl bg-red-900/30 border border-red-500/30 text-red-400 font-bold hover:bg-red-900/50 transition-colors fade-in-up"
+          style={{ animationDelay: '0.4s' }}
+        >
+          🚪 تسجيل الخروج
+        </button>
+      </div>
+    </div>
+  );
+}

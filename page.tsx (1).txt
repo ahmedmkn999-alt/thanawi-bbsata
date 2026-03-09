@@ -1,0 +1,218 @@
+'use client';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { db } from '@/lib/firebase';
+import { collection, query, where, getDocs, updateDoc, doc } from 'firebase/firestore';
+import Cookies from 'js-cookie';
+import toast from 'react-hot-toast';
+import Image from 'next/image';
+
+type BeforeInstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [code, setCode] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [showInstall, setShowInstall] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installed, setInstalled] = useState(false);
+
+  useEffect(() => {
+    // Check if already logged in
+    const student = Cookies.get('thanawi_student');
+    if (student) {
+      router.push('/subjects');
+      return;
+    }
+
+    // Check if already installed
+    if (window.matchMedia('(display-mode: standalone)').matches) {
+      setInstalled(true);
+    }
+
+    // Listen for install prompt
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, [router]);
+
+  const handleLogin = async () => {
+    if (!code.trim()) {
+      toast.error('من فضلك أدخل الكود');
+      return;
+    }
+    setLoading(true);
+    try {
+      const q = query(collection(db, 'codes'), where('code', '==', code.trim().toUpperCase()));
+      const snap = await getDocs(q);
+
+      if (snap.empty) {
+        toast.error('❌ الكود غلط أو غير موجود');
+        setLoading(false);
+        return;
+      }
+
+      const codeData = snap.docs[0].data();
+      const codeId = snap.docs[0].id;
+
+      // Check if blocked
+      if (codeData.status === 'blocked') {
+        toast.error('🚫 هذا الكود محظور، تواصل مع الإدارة');
+        setLoading(false);
+        return;
+      }
+
+      // Check if expired
+      if (codeData.expiresAt && new Date() > codeData.expiresAt.toDate()) {
+        toast.error('⏰ انتهت صلاحية الكود، قم بالتجديد');
+        setLoading(false);
+        return;
+      }
+
+      // Check if active
+      if (codeData.status !== 'active') {
+        toast.error('❌ الكود غير مفعّل');
+        setLoading(false);
+        return;
+      }
+
+      // Save student session
+      const studentData = {
+        id: codeId,
+        name: codeData.studentName,
+        code: codeData.code,
+        type: codeData.type, // science_bio, science_math, arts
+        expiresAt: codeData.expiresAt?.toDate().toISOString(),
+      };
+
+      Cookies.set('thanawi_student', JSON.stringify(studentData), { expires: 30 });
+
+      // Update last login
+      await updateDoc(doc(db, 'codes', codeId), {
+        lastLogin: new Date(),
+      });
+
+      toast.success(`أهلاً ${codeData.studentName} 🎉`);
+
+      // Show install prompt if not installed
+      if (!installed && deferredPrompt) {
+        setShowInstall(true);
+      } else {
+        router.push('/subjects');
+      }
+
+    } catch {
+      toast.error('حدث خطأ، حاول مرة أخرى');
+    }
+    setLoading(false);
+  };
+
+  const handleInstall = async () => {
+    if (deferredPrompt) {
+      await deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') {
+        setInstalled(true);
+        router.push('/subjects');
+      }
+    }
+  };
+
+  const skipInstall = () => {
+    router.push('/subjects');
+  };
+
+  if (showInstall) {
+    return (
+      <div className="bg-animated min-h-screen flex items-center justify-center p-4">
+        <div className="content w-full max-w-sm">
+          <div className="glass glow p-8 text-center fade-in-up">
+            <div className="relative w-40 h-40 mx-auto mb-6 rounded-full overflow-hidden border-4 border-accent pulse-glow">
+              <Image
+                src="https://i.postimg.cc/pTd6sGVw/Picsart-26-03-09-23-50-05-216.png"
+                alt="ثانوي ببساطة"
+                fill
+                className="object-cover"
+              />
+            </div>
+            <h2 className="text-2xl font-bold text-white mb-2">ثبّت التطبيق!</h2>
+            <p className="text-text-light text-sm mb-6 leading-relaxed">
+              ثبّت تطبيق <span className="text-accent font-bold">ثانوي ببساطة</span> على شاشتك الرئيسية للوصول السريع وتجربة أفضل 🚀
+            </p>
+            <button
+              onClick={handleInstall}
+              className="btn-primary w-full py-4 text-lg mb-3"
+            >
+              📲 ثبّت التطبيق دلوقتي
+            </button>
+            <button
+              onClick={skipInstall}
+              className="w-full py-3 text-text-light text-sm opacity-60 hover:opacity-100 transition-opacity"
+            >
+              مش دلوقتي
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-animated min-h-screen flex items-center justify-center p-4">
+      <div className="content w-full max-w-sm">
+        {/* Logo */}
+        <div className="text-center mb-8 fade-in-up">
+          <div className="relative w-28 h-28 mx-auto mb-4 rounded-full overflow-hidden border-3 border-accent pulse-glow">
+            <Image
+              src="https://i.postimg.cc/pTd6sGVw/Picsart-26-03-09-23-50-05-216.png"
+              alt="ثانوي ببساطة"
+              fill
+              className="object-cover"
+            />
+          </div>
+          <h1 className="text-3xl font-black text-white">ثانوي ببساطة</h1>
+          <p className="text-accent text-sm mt-1">منصة التعليم الثانوي الأولى</p>
+        </div>
+
+        {/* Login Card */}
+        <div className="glass glow p-8 fade-in-up" style={{ animationDelay: '0.2s' }}>
+          <h2 className="text-xl font-bold text-white text-center mb-6">أدخل كودك</h2>
+
+          <div className="mb-6">
+            <input
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              onKeyDown={(e) => e.key === 'Enter' && handleLogin()}
+              placeholder="مثال: STU-ABC123"
+              className="input-field w-full p-4 text-center text-lg font-bold tracking-widest"
+              maxLength={12}
+            />
+          </div>
+
+          <button
+            onClick={handleLogin}
+            disabled={loading}
+            className="btn-primary w-full py-4 text-lg"
+          >
+            {loading ? (
+              <span className="flex items-center justify-center gap-2">
+                <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                جاري التحقق...
+              </span>
+            ) : (
+              '🔓 دخول'
+            )}
+          </button>
+
+          <p className="text-center text-text-light text-xs mt-4 opacity-60">
+            مش عندك كود؟ تواصل مع الإدارة
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

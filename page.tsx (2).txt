@@ -1,0 +1,229 @@
+'use client';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import Cookies from 'js-cookie';
+import Image from 'next/image';
+import Link from 'next/link';
+
+type Student = {
+  id: string;
+  name: string;
+  code: string;
+  type: 'science_bio' | 'science_math' | 'arts';
+  expiresAt: string;
+};
+
+type Subject = {
+  id: string;
+  name: string;
+  img: string;
+  color: string;
+};
+
+const SUBJECTS: Record<string, Subject[]> = {
+  science_bio: [
+    { id: 'arabic', name: 'عربي', img: 'https://i.postimg.cc/QCCVx38R/images_(3).jpg', color: '#f59e0b' },
+    { id: 'english', name: 'إنجليزي', img: 'https://i.postimg.cc/TwvBCjry/characteristics_of_a_prestigious_language_school_1_1020x642_1.jpg', color: '#3b82f6' },
+    { id: 'bio', name: 'أحياء', img: 'https://i.postimg.cc/cJjdZkVx/FB_IMG_1770384472698.jpg', color: '#22c55e' },
+    { id: 'physics', name: 'فيزياء', img: 'https://i.postimg.cc/Z5RBj2mp/904.jpg', color: '#6366f1' },
+    { id: 'chemistry', name: 'كيمياء', img: 'https://i.postimg.cc/Njz4xF3j/4a228f61e5d6843a9ddd56e6cc39ef6d.jpg', color: '#ec4899' },
+  ],
+  science_math: [
+    { id: 'arabic', name: 'عربي', img: 'https://i.postimg.cc/QCCVx38R/images_(3).jpg', color: '#f59e0b' },
+    { id: 'english', name: 'إنجليزي', img: 'https://i.postimg.cc/TwvBCjry/characteristics_of_a_prestigious_language_school_1_1020x642_1.jpg', color: '#3b82f6' },
+    { id: 'math', name: 'رياضة', img: 'https://i.postimg.cc/yN0LYkGR/مادة_الرياضيات_إلزامية_في_بريطانيا_للأخذ_بالاقتصاد_قدما.jpg', color: '#f97316' },
+    { id: 'physics', name: 'فيزياء', img: 'https://i.postimg.cc/Z5RBj2mp/904.jpg', color: '#6366f1' },
+    { id: 'chemistry', name: 'كيمياء', img: 'https://i.postimg.cc/Njz4xF3j/4a228f61e5d6843a9ddd56e6cc39ef6d.jpg', color: '#ec4899' },
+  ],
+  arts: [
+    { id: 'arabic', name: 'عربي', img: 'https://i.postimg.cc/QCCVx38R/images_(3).jpg', color: '#f59e0b' },
+    { id: 'english', name: 'إنجليزي', img: 'https://i.postimg.cc/TwvBCjry/characteristics_of_a_prestigious_language_school_1_1020x642_1.jpg', color: '#3b82f6' },
+    { id: 'history', name: 'تاريخ', img: 'https://i.postimg.cc/tJJ7CjR0/images_(5).jpg', color: '#a16207' },
+    { id: 'geo', name: 'جغرافيا', img: 'https://i.postimg.cc/C55dLgh9/images_(4).jpg', color: '#0891b2' },
+    { id: 'stats', name: 'إحصاء', img: 'https://i.postimg.cc/yN0LYkGR/مادة_الرياضيات_إلزامية_في_بريطانيا_للأخذ_بالاقتصاد_قدما.jpg', color: '#7c3aed' },
+  ],
+};
+
+const TYPE_LABELS: Record<string, string> = {
+  science_bio: '🔬 علمي علوم',
+  science_math: '📐 علمي رياضة',
+  arts: '📚 أدبي',
+};
+
+export default function SubjectsPage() {
+  const router = useRouter();
+  const [student, setStudent] = useState<Student | null>(null);
+  const [showMenu, setShowMenu] = useState(false);
+  const [timeLeft, setTimeLeft] = useState('');
+
+  useEffect(() => {
+    const raw = Cookies.get('thanawi_student');
+    if (!raw) { router.push('/login'); return; }
+    const s = JSON.parse(raw) as Student;
+    setStudent(s);
+  }, [router]);
+
+  useEffect(() => {
+    if (!student?.expiresAt) return;
+    const update = () => {
+      const now = new Date();
+      const exp = new Date(student.expiresAt);
+      const diff = exp.getTime() - now.getTime();
+      if (diff <= 0) { setTimeLeft('انتهى الاشتراك'); return; }
+      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+      const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+      const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+      setTimeLeft(`${days} يوم ${hours} ساعة ${mins} دقيقة`);
+    };
+    update();
+    const interval = setInterval(update, 60000);
+    return () => clearInterval(interval);
+  }, [student]);
+
+  const handleLogout = () => {
+    Cookies.remove('thanawi_student');
+    router.push('/login');
+  };
+
+  if (!student) return null;
+
+  const subjects = SUBJECTS[student.type] || SUBJECTS.science_bio;
+
+  return (
+    <div className="bg-animated min-h-screen">
+      <div className="content">
+        {/* Header */}
+        <header className="sticky top-0 z-50 glass border-b border-white/10 px-4 py-3">
+          <div className="flex items-center justify-between max-w-lg mx-auto">
+            <div className="flex items-center gap-3">
+              <div className="relative w-10 h-10 rounded-full overflow-hidden border-2 border-accent">
+                <Image src="https://i.postimg.cc/pTd6sGVw/Picsart-26-03-09-23-50-05-216.png" alt="logo" fill className="object-cover" />
+              </div>
+              <div>
+                <h1 className="text-white font-black text-sm">ثانوي ببساطة</h1>
+                <p className="text-accent text-xs">{TYPE_LABELS[student.type]}</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowMenu(!showMenu)}
+              className="w-10 h-10 rounded-full glass flex items-center justify-center text-xl hover:bg-white/10 transition-colors"
+            >
+              {showMenu ? '✕' : '☰'}
+            </button>
+          </div>
+        </header>
+
+        {/* Sidebar Menu */}
+        {showMenu && (
+          <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)}>
+            <div
+              className="absolute top-0 left-0 h-full w-72 glass border-l border-white/10 p-6 fade-in-up"
+              onClick={(e) => e.stopPropagation()}
+              style={{ animationDuration: '0.3s' }}
+            >
+              {/* Profile */}
+              <div className="text-center mb-6 pt-4">
+                <div className="w-20 h-20 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-3xl mx-auto mb-3 pulse-glow">
+                  👤
+                </div>
+                <h3 className="text-white font-bold text-lg">{student.name}</h3>
+                <p className="text-accent text-sm font-mono">{student.code}</p>
+                <p className="text-xs text-text-light opacity-60 mt-1">{TYPE_LABELS[student.type]}</p>
+              </div>
+
+              {/* Timer */}
+              <div className="glass p-4 rounded-xl mb-6 text-center">
+                <p className="text-text-light text-xs mb-1 opacity-70">⏰ الوقت المتبقي</p>
+                <p className="text-accent font-bold text-sm">{timeLeft || 'تجربة مجانية'}</p>
+              </div>
+
+              {/* Menu Items */}
+              <nav className="space-y-2">
+                <button
+                  onClick={() => setShowMenu(false)}
+                  className="w-full text-right px-4 py-3 rounded-xl text-text-light hover:bg-white/10 transition-colors flex items-center gap-3"
+                >
+                  <span>📚</span> المواد
+                </button>
+                <Link
+                  href="/profile"
+                  className="w-full text-right px-4 py-3 rounded-xl text-text-light hover:bg-white/10 transition-colors flex items-center gap-3"
+                  onClick={() => setShowMenu(false)}
+                >
+                  <span>👤</span> معلوماتي
+                </Link>
+                <button
+                  className="w-full text-right px-4 py-3 rounded-xl text-text-light hover:bg-white/10 transition-colors flex items-center gap-3"
+                >
+                  <span>🎯</span> الكويزات
+                </button>
+              </nav>
+
+              <button
+                onClick={handleLogout}
+                className="absolute bottom-8 left-6 right-6 py-3 rounded-xl bg-red-900/30 border border-red-500/30 text-red-400 font-bold hover:bg-red-900/50 transition-colors"
+              >
+                🚪 خروج
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Main Content */}
+        <main className="max-w-lg mx-auto px-4 py-6">
+          {/* Welcome */}
+          <div className="mb-6 fade-in-up">
+            <h2 className="text-2xl font-black text-white">
+              أهلاً، {student.name.split(' ')[0]} 👋
+            </h2>
+            <p className="text-text-light text-sm opacity-70 mt-1">اختار المادة اللي عايز تذاكرها</p>
+          </div>
+
+          {/* Subjects Grid */}
+          <div className="grid grid-cols-2 gap-4">
+            {subjects.map((subject, i) => (
+              <div
+                key={subject.id}
+                className="glass rounded-2xl overflow-hidden cursor-pointer hover:scale-105 transition-transform fade-in-up"
+                style={{
+                  animationDelay: `${i * 0.1}s`,
+                  borderColor: `${subject.color}40`,
+                  border: `1px solid ${subject.color}40`,
+                }}
+                onClick={() => router.push(`/subject/${subject.id}`)}
+              >
+                <div className="relative h-28">
+                  <Image src={subject.img} alt={subject.name} fill className="object-cover" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
+                  <div
+                    className="absolute top-2 right-2 w-2 h-2 rounded-full"
+                    style={{ background: subject.color, boxShadow: `0 0 8px ${subject.color}` }}
+                  />
+                </div>
+                <div className="p-3">
+                  <h3 className="text-white font-bold text-base">{subject.name}</h3>
+                  <p className="text-text-light text-xs opacity-60 mt-0.5">اضغط للدخول</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Quizzes Banner */}
+          <div
+            className="mt-6 glass rounded-2xl p-5 fade-in-up cursor-pointer hover:scale-105 transition-transform"
+            style={{ animationDelay: '0.6s', border: '1px solid rgba(232,121,249,0.3)' }}
+          >
+            <div className="flex items-center gap-4">
+              <div className="text-4xl">🎯</div>
+              <div>
+                <h3 className="text-white font-bold text-lg">الكويزات التفاعلية</h3>
+                <p className="text-text-light text-sm opacity-70">اختبر نفسك وشوف مستواك</p>
+              </div>
+              <div className="mr-auto text-accent text-xl">←</div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

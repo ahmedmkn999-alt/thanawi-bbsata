@@ -1,0 +1,81 @@
+'use client';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import Cookies from 'js-cookie';
+import toast from 'react-hot-toast';
+
+const ADMIN_USER = 'Ahmed123456';
+const ADMIN_PASS = '01128383@Admin';
+
+export default function AdminLoginPage() {
+  const router = useRouter();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const [locked, setLocked] = useState(false);
+
+  const handleLogin = async () => {
+    if (locked) { toast.error('تم قفل الدخول مؤقتاً'); return; }
+    if (!username || !password) { toast.error('أدخل اسم المستخدم وكلمة السر'); return; }
+    setLoading(true);
+    await new Promise(r => setTimeout(r, 800));
+    if (username === ADMIN_USER && password === ADMIN_PASS) {
+      Cookies.set('thanawi_admin', 'true', { expires: 1 });
+      toast.success('مرحباً بك في لوحة التحكم');
+      router.push('/admin/dashboard');
+    } else {
+      const n = attempts + 1;
+      setAttempts(n);
+      if (n >= 5) {
+        setLocked(true);
+        setTimeout(() => { setLocked(false); setAttempts(0); }, 5 * 60 * 1000);
+        toast.error('تم قفل الدخول لمدة 5 دقائق');
+      } else {
+        toast.error(`بيانات غلط (${5 - n} محاولات متبقية)`);
+      }
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="bg-animated min-h-screen flex items-center justify-center p-4">
+      <div className="content w-full max-w-sm">
+        <div className="text-center mb-8 fade-in-up">
+          <div className="text-6xl mb-4">🛡️</div>
+          <h1 className="text-3xl font-black text-white">لوحة التحكم</h1>
+          <p className="text-accent text-sm mt-1">ثانوي ببساطة — للإدارة فقط</p>
+        </div>
+        <div className="glass glow p-8 fade-in-up">
+          <div className="space-y-4 mb-6">
+            <div>
+              <label className="text-text-light text-sm mb-2 block">اسم المستخدم</label>
+              <input type="text" value={username} onChange={e => setUsername(e.target.value)}
+                placeholder="Username" className="input-field w-full p-4" disabled={locked} />
+            </div>
+            <div>
+              <label className="text-text-light text-sm mb-2 block">كلمة السر</label>
+              <input type="password" value={password} onChange={e => setPassword(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && handleLogin()}
+                placeholder="Password" className="input-field w-full p-4" disabled={locked} />
+            </div>
+          </div>
+          {locked && (
+            <div className="bg-red-900/30 border border-red-500/30 rounded-xl p-3 text-center text-red-400 text-sm mb-4">
+              تم قفل الدخول لمدة 5 دقائق
+            </div>
+          )}
+          <button onClick={handleLogin} disabled={loading || locked}
+            className="btn-primary w-full py-4 text-lg disabled:opacity-50">
+            {loading ? (
+              <span className="flex items-center justify-center gap-2">
+                <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                جاري التحقق...
+              </span>
+            ) : 'دخول'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
